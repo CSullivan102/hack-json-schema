@@ -1,0 +1,76 @@
+{
+  "$schema": "http://json-schema.org/draft-04/schema#",
+  "title": "runtime-schema-definition",
+  "generateHackRuntimeSchemaDefinition": true,
+  "description": "Root schema",
+  "type": "object",
+  "examples": [
+    {}
+  ],
+  "properties": {
+    "section": {
+      "$ref": "#/definitions/section",
+      "desc": "Overridden section description"
+    },
+    "ignored": {
+      "$ref": "#/definitions/circular",
+      "hackIgnoreRef": true
+    },
+    "active": {
+      "desc": "Activity window",
+      "type": "number",
+      "coerce": true,
+      "minimum": 0,
+      "exclusiveMinimum": true,
+      "example": 7
+    },
+    "bounded": {
+      "type": "number",
+      "disableShapeUnification": true,
+      "maximum": 10,
+      "exclusiveMaximum": true
+    },
+    "label": {
+      "type": "string",
+      "sanitize": {
+        "multiline": false
+      }
+    },
+    "options": {
+      "type": "object",
+      "additionalProperties": false,
+      "discardAdditionalProperties": true,
+      "properties": {
+        "visible": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "definitions": {
+    "section": {
+      "title": "section",
+      "description": "Original section description",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "filter": {
+          "$ref": "#/definitions/filter"
+        }
+      }
+    },
+    "filter": {
+      "title": "filter",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "circular": {
+      "$ref": "#/definitions/circular"
+    }
+  }
+}

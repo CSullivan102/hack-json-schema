@@ -50,6 +50,17 @@ if (!$validator->isValid()) {
 $validated = $validator->getValidatedInput();
 ```
 
+### Runtime schema definitions
+
+Set `"generateHackRuntimeSchemaDefinition": true` at the schema root to add a
+memoized `getRuntimeSchemaDefinition()` method to the generated validator. The
+method returns a self-contained JSON Schema dict suitable for consumers that
+need the schema at runtime without reading or resolving the source file.
+
+The runtime definition resolves `$ref` values, converts `desc` to
+`description`, removes codegen-only metadata, and converts draft-04 boolean
+`exclusiveMinimum` and `exclusiveMaximum` values to numeric bounds.
+
 ### Codegen::forPaths
 If you have multiple JSON schemas that leverage the `$ref` attribute, you should prefer to use `Codegen::forPaths` over `Codegen::forPath`.
 

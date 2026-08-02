@@ -2,7 +2,7 @@
 
 namespace Slack\Hack\JsonSchema\Codegen;
 
-use namespace HH\Lib\{Str, Vec};
+use namespace HH\Lib\{C, Str, Vec};
 use type Facebook\HackCodegen\{
   CodegenClass,
   CodegenFile,
@@ -10,6 +10,7 @@ use type Facebook\HackCodegen\{
   CodegenGeneratedFrom,
   CodegenMethod,
   HackBuilder,
+  HackBuilderValues,
   HackCodegenConfig,
   HackCodegenFactory,
   IHackCodegenConfig,
@@ -271,6 +272,10 @@ final class Codegen implements IBuilder {
       ->setIsFinal(true)
       ->addMethod($this->getCodegenClassProcessMethod());
 
+    if (($this->schema['generateHackRuntimeSchemaDefinition'] ?? false) === true) {
+      $this->class->addMethod($this->getCodegenRuntimeSchemaDefinitionMethod());
+    }
+
     $this->file->addClass($this->class);
 
     $contents = $this->file->render();
@@ -298,6 +303,115 @@ final class Codegen implements IBuilder {
       ->addEmptyUserAttribute('__Override')
       ->setProtected()
       ->setBody($hb->getCode());
+  }
+
+  private function getCodegenRuntimeSchemaDefinitionMethod(): CodegenMethod {
+    $runtime_schema = $this->normalizeRuntimeSchemaDefinition($this->schema, $this->ctx);
+    $hb = (new HackBuilder($this->getHackCodegenConfig()))
+      ->addReturn($runtime_schema, HackBuilderValues::export());
+
+    return $this->cg
+      ->codegenMethod('getRuntimeSchemaDefinition')
+      ->setReturnType('dict<string, mixed>')
+      ->setIsStatic()
+      ->setIsMemoized()
+      ->setBody($hb->getCode());
+  }
+
+  private function normalizeRuntimeSchemaDefinition(mixed $value, Context $ctx): mixed {
+    if ($value is vec<_>) {
+      return Vec\map($value, $item ==> $this->normalizeRuntimeSchemaDefinition($item, $ctx));
+    }
+
+    if (!$value is dict<_, _>) {
+      return $value;
+    }
+
+    $ref = $value['$ref'] ?? null;
+    $ignore_ref = $value['hackIgnoreRef'] ?? false;
+    if ($ref is string && $ignore_ref !== true) {
+      $schema = type_assert_shape($value, 'Slack\Hack\JsonSchema\Codegen\TSchema');
+      $builder = new SchemaBuilder($ctx, '', $schema);
+      $resolved =
+        $this->normalizeRuntimeSchemaDefinition($builder->getResolvedSchema(), $builder->getResolvedContext());
+      $description = $value['description'] ?? $value['desc'] ?? null;
+      if ($resolved is dict<_, _> && $description is string) {
+        $resolved['description'] = $description;
+      }
+      return $resolved;
+    }
+
+    $normalized = dict[];
+    foreach ($value as $key => $item) {
+      if (!$key is string) {
+        continue;
+      }
+
+      if (
+        C\contains(
+          keyset[
+            // A hackIgnoreRef subtree must remain inline; a dangling runtime
+            // $ref cannot validate without the codegen root schema.
+            '$ref',
+            '$schema',
+            '$defs',
+            'coerce',
+            'definitions',
+            'disableShapeUnification',
+            'discardAdditionalProperties',
+            'example',
+            'examples',
+            'generateHackEnum',
+            'generateHackRuntimeSchemaDefinition',
+            'hackEnum',
+            'hackIgnoreRef',
+            'sanitize',
+            'title',
+          ],
+          $key,
+        )
+      ) {
+        continue;
+      }
+
+      if ($key === 'desc') {
+        if (!C\contains_key($value, 'description')) {
+          $normalized['description'] = $item;
+        }
+        continue;
+      }
+
+      if (C\contains(keyset['dependentSchemas', 'patternProperties', 'properties'], $key) && $item is dict<_, _>) {
+        $schema_map = dict[];
+        foreach ($item as $schema_name => $schema_value) {
+          if ($schema_name is string) {
+            $schema_map[$schema_name] = $this->normalizeRuntimeSchemaDefinition($schema_value, $ctx);
+          }
+        }
+        $normalized[$key] = $schema_map;
+        continue;
+      }
+
+      if ($key === 'exclusiveMinimum' && $item is bool) {
+        $minimum = $value['minimum'] ?? null;
+        if ($item && $minimum is num) {
+          $normalized[$key] = $minimum;
+        }
+        continue;
+      }
+
+      if ($key === 'exclusiveMaximum' && $item is bool) {
+        $maximum = $value['maximum'] ?? null;
+        if ($item && $maximum is num) {
+          $normalized[$key] = $maximum;
+        }
+        continue;
+      }
+
+      $normalized[$key] = $this->normalizeRuntimeSchemaDefinition($item, $ctx);
+    }
+
+    return $normalized;
   }
 
   public function getClass(): CodegenClass {
